@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common'
-import { ConfigModule } from '@nestjs/config'
+import { ConfigModule, ConfigService } from '@nestjs/config'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { ScheduleModule } from '@nestjs/schedule'
 import { AppController } from './app.controller.js'
@@ -18,11 +18,13 @@ import { MqttService } from './mqtt/mqtt.service.js'
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      url: process.env.DATABASE_URL,
-      entities: [User, Device, Event, Config],
-      synchronize: true
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule], inject: [ConfigService], useFactory: (configService: ConfigService) => ({
+        type: 'postgres' as const,
+        url: configService.get<string>('DATABASE_URL'),
+        entities: [User, Device, Event, Config],
+        synchronize: true
+      })
     }),
     TypeOrmModule.forFeature([Device, Event, Config]),
     AuthModule,
@@ -31,4 +33,4 @@ import { MqttService } from './mqtt/mqtt.service.js'
   controllers: [AppController],
   providers: [AppService, RecordingService, RetentionService, MqttService]
 })
-export class AppModule {}
+export class AppModule { }

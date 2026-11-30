@@ -235,7 +235,7 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
     if (configRes.ok) {
       const cfg = await configRes.json()
       document.getElementById('retention-days').value = cfg.retentionDays
-      document.getElementById('min-duration').value = cfg.minDurationSeconds
+      document.getElementById('min-duration').value = cfg.durationSeconds
     }
   }
 
@@ -312,10 +312,10 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
   document.getElementById('config-form')?.addEventListener('submit', async e => {
     e.preventDefault()
     const retentionDays = Number(document.getElementById('retention-days').value)
-    const minDurationSeconds = Number(document.getElementById('min-duration').value)
+    const durationSeconds = Number(document.getElementById('min-duration').value)
     const res = await authFetch('/config', {
       method: 'PATCH',
-      body: JSON.stringify({ retentionDays, minDurationSeconds })
+      body: JSON.stringify({ retentionDays, durationSeconds })
     })
     const msg = document.getElementById('config-msg')
     if (res.ok && msg) {
