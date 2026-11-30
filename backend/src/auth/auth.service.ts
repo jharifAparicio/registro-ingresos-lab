@@ -27,7 +27,7 @@ export class AuthService implements OnModuleInit {
     const existingConfig = await this.configRepo.findOne({ where: { id: 1 } })
     if (!existingConfig) {
       await this.configRepo.save(
-        this.configRepo.create({ minDurationSeconds: 300, retentionDays: 30 })
+        this.configRepo.create({ durationSeconds: 90, retentionDays: 30 })
       )
     }
   }
