@@ -13,6 +13,7 @@ import { Config } from './database/entities/config.entity.js'
 import { RecordingService } from './recording/recording.service.js'
 import { RetentionService } from './retention/retention.service.js'
 import { MqttService } from './mqtt/mqtt.service.js'
+import { DevSeedService } from './database/dev-seed.service.js'
 
 @Module({
   imports: [
@@ -31,6 +32,6 @@ import { MqttService } from './mqtt/mqtt.service.js'
     DashboardModule
   ],
   controllers: [AppController],
-  providers: [AppService, RecordingService, RetentionService, MqttService]
+  providers: [AppService, RecordingService, RetentionService, MqttService, DevSeedService]
 })
 export class AppModule { }
