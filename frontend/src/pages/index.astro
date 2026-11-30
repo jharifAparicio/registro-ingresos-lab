@@ -5,12 +5,12 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
 ---
 
 <Layout title="Panel de Control — Lab Robótica">
-  <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+  <div class="mx-auto flex min-h-screen max-w-7xl flex-col px-4 py-4 sm:px-6">
     <!-- Header -->
-    <header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-      <div>
-        <h1 class="text-2xl font-bold tracking-tight">Registro de Ingresos</h1>
-        <p class="text-sm text-text-muted">Laboratorio de Robótica — Monitoreo por eventos</p>
+    <header class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+      <div class="flex items-center gap-3">
+        <h1 class="text-xl font-bold tracking-tight">Registro de Ingresos</h1>
+        <span class="hidden text-xs text-text-muted sm:inline">• Laboratorio de Robótica</span>
       </div>
       <div class="flex items-center gap-3">
         <span
@@ -21,6 +21,16 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
           <span id="device-text">Verificando cámara...</span>
         </span>
         <button
+          id="theme-toggle"
+          title="Cambiar tema"
+          class="inline-flex items-center justify-center rounded-lg border border-border bg-surface p-1.5 text-text-muted transition hover:bg-surface-hover hover:text-text"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+        <button
           id="logout-btn"
           class="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-hover hover:text-text"
         >
@@ -29,81 +39,119 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
       </div>
     </header>
 
-    <!-- Stats -->
-    <section class="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <div class="rounded-xl border border-border bg-surface p-5">
-        <p class="text-xs font-medium uppercase tracking-wider text-text-muted">Total Eventos</p>
-        <p id="stat-events" class="mt-2 text-3xl font-bold">--</p>
+    <!-- Stats compactos -->
+    <section class="mb-4 grid grid-cols-3 gap-3">
+      <div class="rounded-xl border border-border bg-surface px-4 py-3">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-text-muted">Total Eventos</p>
+        <p id="stat-events" class="mt-1 text-2xl font-bold">--</p>
       </div>
-      <div class="rounded-xl border border-border bg-surface p-5">
-        <p class="text-xs font-medium uppercase tracking-wider text-text-muted">Duración Total</p>
-        <p id="stat-duration" class="mt-2 text-3xl font-bold">--</p>
+      <div class="rounded-xl border border-border bg-surface px-4 py-3">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-text-muted">Duración Total</p>
+        <p id="stat-duration" class="mt-1 text-2xl font-bold">--</p>
       </div>
-      <div class="rounded-xl border border-border bg-surface p-5">
-        <p class="text-xs font-medium uppercase tracking-wider text-text-muted">Espacio Ocupado</p>
-        <p id="stat-storage" class="mt-2 text-3xl font-bold">--</p>
+      <div class="rounded-xl border border-border bg-surface px-4 py-3">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-text-muted">Espacio Ocupado</p>
+        <p id="stat-storage" class="mt-1 text-2xl font-bold">--</p>
       </div>
     </section>
 
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <!-- Historial y Reproductor -->
-      <section class="space-y-6 lg:col-span-2">
-        <div class="rounded-xl border border-border bg-surface p-5">
-          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold">Historial de Eventos</h2>
-            <form id="filter-form" class="flex flex-wrap items-center gap-2">
-              <input
-                id="filter-from"
-                type="date"
-                class="rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs text-text"
-              />
-              <input
-                id="filter-to"
-                type="date"
-                class="rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs text-text"
-              />
-              <button
-                type="submit"
-                class="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-hover"
-              >
-                Filtrar
-              </button>
-            </form>
+    <div class="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-3">
+      <!-- Columna Principal: Reproductor arriba + Lista paginada (5) abajo -->
+      <section class="flex flex-col gap-4 lg:col-span-2">
+        <!-- Vista Previa / Reproductor ARRIBA -->
+        <div class="rounded-xl border border-border bg-surface p-4">
+          <div class="mb-2 flex items-center justify-between">
+            <h2 id="player-title" class="text-sm font-semibold text-text">
+              Vista previa de grabación
+            </h2>
+            <button id="close-player" class="hidden text-xs text-text-muted hover:text-text">
+              Limpiar
+            </button>
           </div>
-
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
-              <thead class="border-b border-border text-xs uppercase text-text-muted">
-                <tr>
-                  <th class="py-2 pr-3">Fecha / Hora</th>
-                  <th class="py-2 pr-3">Duración</th>
-                  <th class="py-2 pr-3">Estado</th>
-                  <th class="py-2 text-right">Video</th>
-                </tr>
-              </thead>
-              <tbody id="events-body" class="divide-y divide-border">
-                <tr>
-                  <td colspan="4" class="py-6 text-center text-text-muted">Cargando eventos...</td>
-                </tr>
-              </tbody>
-            </table>
+          <div id="player-empty" class="flex h-56 items-center justify-center rounded-lg border border-dashed border-border bg-bg text-xs text-text-muted">
+            Selecciona un evento de la lista inferior para reproducir el video
           </div>
+          <video id="video-player" controls class="hidden h-56 w-full rounded-lg bg-black object-contain"></video>
         </div>
 
-        <!-- Reproductor -->
-        <div id="player-card" class="hidden rounded-xl border border-border bg-surface p-5">
-          <div class="mb-3 flex items-center justify-between">
-            <h3 id="player-title" class="text-sm font-semibold">Reproduciendo evento</h3>
-            <button id="close-player" class="text-xs text-text-muted hover:text-text">Cerrar</button>
+        <!-- Historial ABAJO con paginación de 5 en 5 -->
+        <div class="flex flex-1 flex-col justify-between rounded-xl border border-border bg-surface p-4">
+          <div>
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-semibold">Historial de Eventos</h2>
+                <span id="page-info" class="text-[11px] text-text-muted">Página 1</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <form id="filter-form" class="flex flex-wrap items-center gap-1.5">
+                  <input
+                    id="filter-from"
+                    type="date"
+                    class="rounded-lg border border-border bg-bg px-2 py-1 text-xs text-text"
+                  />
+                  <input
+                    id="filter-to"
+                    type="date"
+                    class="rounded-lg border border-border bg-bg px-2 py-1 text-xs text-text"
+                  />
+                  <button
+                    type="submit"
+                    class="rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-hover"
+                  >
+                    Filtrar
+                  </button>
+                </form>
+                <select
+                  id="page-size"
+                  class="rounded-lg border border-border bg-bg px-2 py-1 text-xs text-text"
+                >
+                  <option value="5" selected>5</option>
+                  <option value="10">10</option>
+                  <option value="20">20</option>
+                </select>
+                <button
+                  id="prev-page"
+                  disabled
+                  class="rounded-lg border border-border bg-bg px-2.5 py-1 text-xs font-medium text-text transition hover:bg-surface-hover disabled:opacity-40"
+                >
+                  ←
+                </button>
+                <button
+                  id="next-page"
+                  disabled
+                  class="rounded-lg border border-border bg-bg px-2.5 py-1 text-xs font-medium text-text transition hover:bg-surface-hover disabled:opacity-40"
+                >
+                  →
+                </button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-border text-[11px] uppercase text-text-muted">
+                  <tr>
+                    <th class="py-2 pr-3">Fecha / Hora</th>
+                    <th class="py-2 pr-3">Evento</th>
+                    <th class="py-2 pr-3">Duración</th>
+                    <th class="py-2 pr-3">Estado</th>
+                    <th class="py-2 text-right">Video</th>
+                  </tr>
+                </thead>
+                <tbody id="events-body" class="divide-y divide-border">
+                  <tr>
+                    <td colspan="5" class="py-4 text-center text-text-muted">Cargando eventos...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
-          <video id="video-player" controls class="w-full rounded-lg bg-black"></video>
         </div>
       </section>
 
-      <!-- Configuración del Docente -->
-      <aside class="space-y-6">
-        <div class="rounded-xl border border-border bg-surface p-5">
-          <h2 class="mb-4 text-lg font-semibold">Retención de Videos</h2>
+      <!-- Sidebar: Configuración del Docente -->
+      <aside class="flex flex-col gap-4">
+        <div class="rounded-xl border border-border bg-surface p-4">
+          <h2 class="mb-3 text-sm font-semibold">Retención de Videos</h2>
           <form id="config-form" class="space-y-3">
             <div>
               <label for="retention-days" class="mb-1 block text-xs text-text-muted">
@@ -114,7 +162,7 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
                 type="number"
                 min="1"
                 required
-                class="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text"
+                class="w-full rounded-lg border border-border bg-bg px-3 py-1.5 text-sm text-text"
               />
             </div>
             <div>
@@ -126,12 +174,12 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
                 type="number"
                 min="300"
                 required
-                class="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text"
+                class="w-full rounded-lg border border-border bg-bg px-3 py-1.5 text-sm text-text"
               />
             </div>
             <button
               type="submit"
-              class="w-full rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover"
+              class="w-full rounded-lg bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-hover"
             >
               Guardar configuración
             </button>
@@ -139,15 +187,15 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
           </form>
         </div>
 
-        <div class="rounded-xl border border-border bg-surface p-5">
-          <h2 class="mb-4 text-lg font-semibold">Cambiar Contraseña</h2>
-          <form id="password-form" class="space-y-3">
+        <div class="rounded-xl border border-border bg-surface p-4">
+          <h2 class="mb-3 text-sm font-semibold">Cambiar Contraseña</h2>
+          <form id="password-form" class="space-y-2.5">
             <input
               id="current-password"
               type="password"
               placeholder="Contraseña actual"
               required
-              class="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text"
+              class="w-full rounded-lg border border-border bg-bg px-3 py-1.5 text-xs text-text"
             />
             <input
               id="new-password"
@@ -155,11 +203,11 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
               placeholder="Nueva contraseña (mín. 8)"
               minlength="8"
               required
-              class="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text"
+              class="w-full rounded-lg border border-border bg-bg px-3 py-1.5 text-xs text-text"
             />
             <button
               type="submit"
-              class="w-full rounded-lg border border-border bg-surface-hover px-4 py-2 text-sm font-medium text-text hover:bg-border"
+              class="w-full rounded-lg border border-border bg-surface-hover px-4 py-2 text-xs font-medium text-text hover:bg-border"
             >
               Actualizar contraseña
             </button>
@@ -177,6 +225,11 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
     window.location.href = '/login'
   }
 
+  let currentPage = 1
+  let pageSize = 5
+  let currentFrom = ''
+  let currentTo = ''
+
   const headers = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`
@@ -193,6 +246,11 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
     }
     return res
   }
+
+  document.getElementById('theme-toggle')?.addEventListener('click', () => {
+    const isLight = document.documentElement.classList.toggle('light')
+    localStorage.setItem('lab_theme', isLight ? 'light' : 'dark')
+  })
 
   document.getElementById('logout-btn')?.addEventListener('click', () => {
     localStorage.removeItem('lab_token')
@@ -235,33 +293,44 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
     if (configRes.ok) {
       const cfg = await configRes.json()
       document.getElementById('retention-days').value = cfg.retentionDays
-      document.getElementById('min-duration').value = cfg.durationSeconds
+      document.getElementById('min-duration').value = cfg.minDurationSeconds
     }
   }
 
-  const loadEvents = async (from = '', to = '') => {
-    const params = new URLSearchParams()
-    if (from) params.set('from', `${from}T00:00:00Z`)
-    if (to) params.set('to', `${to}T23:59:59Z`)
+  const loadEvents = async (page = 1) => {
+    currentPage = page
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(pageSize)
+    })
+    if (currentFrom) params.set('from', `${currentFrom}T00:00:00Z`)
+    if (currentTo) params.set('to', `${currentTo}T23:59:59Z`)
 
     const res = await authFetch(`/events?${params.toString()}`)
     const tbody = document.getElementById('events-body')
     if (!res.ok || !tbody) return
 
     const data = await res.json()
+    const totalPages = Math.max(1, Math.ceil(data.total / pageSize))
+
+    document.getElementById('page-info').textContent = `Página ${currentPage} de ${totalPages} (${data.total} eventos)`
+    document.getElementById('prev-page').disabled = currentPage <= 1
+    document.getElementById('next-page').disabled = currentPage >= totalPages
+
     if (!data.items.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-text-muted">No hay eventos registrados</td></tr>'
+      tbody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-text-muted">No hay eventos registrados</td></tr>'
       return
     }
 
     tbody.innerHTML = data.items
       .map(
         evt => `
-      <tr>
-        <td class="py-2.5 pr-3 font-mono text-xs">${new Date(evt.startedAt).toLocaleString()}</td>
-        <td class="py-2.5 pr-3">${evt.durationSeconds} s</td>
-        <td class="py-2.5 pr-3">
-          <span class="rounded px-2 py-0.5 text-xs ${
+      <tr class="hover:bg-surface-hover/50">
+        <td class="py-2 pr-3 font-mono text-[11px]">${new Date(evt.startedAt).toLocaleString()}</td>
+        <td class="py-2 pr-3 text-text-muted">${evt.eventId}</td>
+        <td class="py-2 pr-3">${evt.durationSeconds} s</td>
+        <td class="py-2 pr-3">
+          <span class="rounded px-2 py-0.5 text-[11px] ${
             evt.status === 'completed'
               ? 'bg-online/10 text-online'
               : evt.status === 'recording'
@@ -269,7 +338,7 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
                 : 'bg-offline/10 text-offline'
           }">${evt.status}</span>
         </td>
-        <td class="py-2.5 text-right">
+        <td class="py-2 text-right">
           ${
             evt.status === 'completed'
               ? `<button data-id="${evt.id}" data-label="${evt.eventId}" class="play-btn text-xs font-medium text-primary hover:underline">Ver video</button>`
@@ -288,34 +357,58 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
         if (!videoRes.ok) return
         const blob = await videoRes.blob()
         const player = document.getElementById('video-player')
+        const empty = document.getElementById('player-empty')
+        const closeBtn = document.getElementById('close-player')
+
         player.src = URL.createObjectURL(blob)
-        document.getElementById('player-title').textContent = `Evento: ${label}`
-        document.getElementById('player-card').classList.remove('hidden')
+        player.classList.remove('hidden')
+        empty.classList.add('hidden')
+        closeBtn.classList.remove('hidden')
+        document.getElementById('player-title').textContent = `Reproduciendo: ${label}`
+        void player.play()
       })
     })
   }
 
+  document.getElementById('prev-page')?.addEventListener('click', () => {
+    if (currentPage > 1) void loadEvents(currentPage - 1)
+  })
+
+  document.getElementById('next-page')?.addEventListener('click', () => {
+    void loadEvents(currentPage + 1)
+  })
+
+  document.getElementById('page-size')?.addEventListener('change', e => {
+    pageSize = Number(e.target.value) || 5
+    void loadEvents(1)
+  })
+
   document.getElementById('close-player')?.addEventListener('click', () => {
     const player = document.getElementById('video-player')
+    const empty = document.getElementById('player-empty')
+    const closeBtn = document.getElementById('close-player')
     player.pause()
     player.src = ''
-    document.getElementById('player-card').classList.add('hidden')
+    player.classList.add('hidden')
+    empty.classList.remove('hidden')
+    closeBtn.classList.add('hidden')
+    document.getElementById('player-title').textContent = 'Vista previa de grabación'
   })
 
   document.getElementById('filter-form')?.addEventListener('submit', e => {
     e.preventDefault()
-    const from = document.getElementById('filter-from').value
-    const to = document.getElementById('filter-to').value
-    void loadEvents(from, to)
+    currentFrom = document.getElementById('filter-from').value
+    currentTo = document.getElementById('filter-to').value
+    void loadEvents(1)
   })
 
   document.getElementById('config-form')?.addEventListener('submit', async e => {
     e.preventDefault()
     const retentionDays = Number(document.getElementById('retention-days').value)
-    const durationSeconds = Number(document.getElementById('min-duration').value)
+    const minDurationSeconds = Number(document.getElementById('min-duration').value)
     const res = await authFetch('/config', {
       method: 'PATCH',
-      body: JSON.stringify({ retentionDays, durationSeconds })
+      body: JSON.stringify({ retentionDays, minDurationSeconds })
     })
     const msg = document.getElementById('config-msg')
     if (res.ok && msg) {
@@ -341,5 +434,5 @@ const apiUrl = import.meta.env.PUBLIC_API_URL || '/api'
   })
 
   void loadDashboard()
-  void loadEvents()
+  void loadEvents(1)
 </script>
