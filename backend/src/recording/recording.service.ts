@@ -1,21 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
-import { spawn, ChildProcess } from 'node:child_process'
-import { mkdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import { Event } from '../database/entities/event.entity.js'
 import { Config } from '../database/entities/config.entity.js'
+import { FfmpegChildProcess, FfmpegCloseResult, buildRecordingOutputPath, readFileSizeSafe, spawnFfmpegRecording } from './recording.helpers.js'
 
 interface ActiveRecording {
   eventId: string
   dbId: string
   outputPath: string
   startedAt: Date
-  process: ChildProcess
-  minDurationReached: boolean
-  presenceCleared: boolean
-  minTimer: ReturnType<typeof setTimeout>
+  process: FfmpegChildProcess
+  inactivityTimer: ReturnType<typeof setTimeout>
+  inactivitySeconds: number
+  closePromise: Promise<FfmpegCloseResult>
+  closed: boolean
+  stopping: boolean
+  finalized: boolean
+  spawnError: string | null
 }
 
 @Injectable()
@@ -23,113 +25,179 @@ export class RecordingService {
   private readonly logger = new Logger(RecordingService.name)
   private readonly active = new Map<string, ActiveRecording>()
 
-  constructor (
+  constructor(
     @InjectRepository(Event) private readonly eventRepo: Repository<Event>,
     @InjectRepository(Config) private readonly configRepo: Repository<Config>
-  ) {}
+  ) { }
 
-  async handleMotionDetected (deviceId: string, eventId: string, streamUrl: string) {
+  async handleMotionDetected(deviceId: string, eventId: string, streamUrl: string) {
     const existing = this.active.get(deviceId)
+
     if (existing) {
-      existing.presenceCleared = false
+      this.handleExistingRecording(deviceId, existing, eventId)
+      return
+    }
+
+    const duplicatedEvent = await this.eventRepo.findOne({ where: { eventId } })
+    if (duplicatedEvent) {
+      this.logger.warn(`El evento ${eventId} ya existe en PostgreSQL`)
       return
     }
 
     const config = await this.configRepo.findOne({ where: { id: 1 } })
-    const minSeconds = config?.minDurationSeconds ?? 300
+    const inactivitySeconds = config?.durationSeconds ?? 90
+    const outputPath = buildRecordingOutputPath(eventId)
+    const eventEntity = await this.eventRepo.save(this.eventRepo.create({ eventId, deviceId, videoPath: outputPath, status: 'recording' }))
+    const recording = this.createActiveRecording(deviceId, eventId, streamUrl, outputPath, eventEntity, inactivitySeconds)
 
-    const storageBase = process.env.STORAGE_PATH || '/app/storage'
-    const dateFolder = new Date().toISOString().slice(0, 10)
-    const dir = join(storageBase, dateFolder)
-    mkdirSync(dir, { recursive: true })
-
-    const outputPath = join(dir, `${eventId}.mp4`)
-    const startedAt = new Date()
-
-    const eventEntity = await this.eventRepo.save(
-      this.eventRepo.create({
-        eventId,
-        deviceId,
-        startedAt,
-        videoPath: outputPath,
-        status: 'recording'
-      })
-    )
-
-    const ffmpeg = spawn('ffmpeg', [
-      '-y',
-      '-f', 'mjpeg',
-      '-i', streamUrl,
-      '-c:v', 'libx264',
-      '-preset', 'ultrafast',
-      '-pix_fmt', 'yuv420p',
-      '-movflags', '+faststart',
-      outputPath
-    ])
-
-    ffmpeg.on('error', err => {
-      this.logger.error(`FFmpeg error for ${eventId}: ${err.message}`)
-    })
-
-    const minTimer = setTimeout(() => {
-      const rec = this.active.get(deviceId)
-      if (!rec) return
-      rec.minDurationReached = true
-      if (rec.presenceCleared) {
-        void this.stopRecording(deviceId)
-      }
-    }, minSeconds * 1000)
-
-    this.active.set(deviceId, {
-      eventId,
-      dbId: eventEntity.id,
-      outputPath,
-      startedAt,
-      process: ffmpeg,
-      minDurationReached: false,
-      presenceCleared: false,
-      minTimer
-    })
-
-    this.logger.log(`Grabación iniciada: ${eventId} (mínimo ${minSeconds}s)`)
+    this.active.set(deviceId, recording)
+    this.resetInactivityTimer(deviceId, recording)
+    this.logger.log(`Grabación iniciada: ${eventId} (inactividad: ${inactivitySeconds}s)`)
   }
 
-  handlePresenceCleared (deviceId: string) {
-    const rec = this.active.get(deviceId)
-    if (!rec) return
+  handlePresenceCleared(deviceId: string) {
+    const recording = this.active.get(deviceId)
 
-    rec.presenceCleared = true
-    if (rec.minDurationReached) {
-      void this.stopRecording(deviceId)
+    if (!recording || recording.stopping || recording.closed) {
+      return
     }
+
+    this.resetInactivityTimer(deviceId, recording)
+    this.logger.log(`Presencia finalizada para ${deviceId}; esperando ${recording.inactivitySeconds}s de inactividad`)
   }
 
-  async stopRecording (deviceId: string) {
-    const rec = this.active.get(deviceId)
-    if (!rec) return
+  async stopRecording(deviceId: string) {
+    const recording = this.active.get(deviceId)
 
-    clearTimeout(rec.minTimer)
-    this.active.delete(deviceId)
+    if (!recording || recording.stopping) {
+      return
+    }
 
-    rec.process.kill('SIGTERM')
+    recording.stopping = true
+    clearTimeout(recording.inactivityTimer)
+
+    const forceKillTimer = this.requestGracefulStop(recording)
+    const result = await recording.closePromise
+
+    if (forceKillTimer) {
+      clearTimeout(forceKillTimer)
+    }
+
+    await this.finalizeRecording(deviceId, recording, result.code, result.signal)
+  }
+
+  private handleExistingRecording(deviceId: string, existing: ActiveRecording, eventId: string) {
+    if (existing.eventId === eventId) {
+      this.logger.warn(`Evento duplicado ignorado: ${eventId}`)
+      return
+    }
+
+    if (existing.stopping || existing.closed) {
+      this.logger.warn(`Se recibió movimiento mientras finalizaba la grabación de ${deviceId}`)
+      return
+    }
+
+    this.resetInactivityTimer(deviceId, existing)
+    this.logger.log(`Grabación extendida por nuevo movimiento: ${existing.eventId}`)
+  }
+
+  private createActiveRecording(deviceId: string, eventId: string, streamUrl: string, outputPath: string, eventEntity: Event, inactivitySeconds: number): ActiveRecording {
+    const ffmpeg = spawnFfmpegRecording(streamUrl, outputPath)
+
+    let resolveClose!: (result: FfmpegCloseResult) => void
+    const closePromise = new Promise<FfmpegCloseResult>((resolve) => { resolveClose = resolve })
+    const recording: ActiveRecording = { eventId, dbId: eventEntity.id, outputPath, startedAt: eventEntity.startedAt, process: ffmpeg, inactivityTimer: undefined as unknown as ReturnType<typeof setTimeout>, inactivitySeconds, closePromise, closed: false, stopping: false, finalized: false, spawnError: null }
+
+    this.attachFfmpegListeners(deviceId, recording, resolveClose)
+    return recording
+  }
+
+  private attachFfmpegListeners(deviceId: string, recording: ActiveRecording, resolveClose: (result: FfmpegCloseResult) => void) {
+    const { eventId, process: ffmpeg } = recording
+
+    ffmpeg.on('error', (err) => {
+      recording.spawnError = err.message
+      this.logger.error(`Error al iniciar FFmpeg para ${eventId}: ${err.message}`)
+    })
+
+    ffmpeg.stderr.on('data', (data: Buffer) => {
+      const message = data.toString().trim()
+      if (message) {
+        this.logger.warn(`FFmpeg [${eventId}]: ${message}`)
+      }
+    })
+
+    ffmpeg.once('close', (code, signal) => {
+      recording.closed = true
+      clearTimeout(recording.inactivityTimer)
+      resolveClose({ code, signal })
+
+      this.logger.log(`FFmpeg finalizado para ${eventId}. Código: ${code}, señal: ${signal}`)
+
+      if (!recording.stopping) {
+        void this.finalizeRecording(deviceId, recording, code, signal)
+      }
+    })
+  }
+
+  private requestGracefulStop(recording: ActiveRecording): ReturnType<typeof setTimeout> | undefined {
+    if (recording.closed) {
+      return undefined
+    }
+
+    try {
+      recording.process.stdin.end('q\n')
+    } catch (error) {
+      this.logger.warn(`No se pudo enviar el comando de cierre a FFmpeg: ${error}`)
+    }
+
+    return setTimeout(() => {
+      if (!recording.closed) {
+        this.logger.warn(`FFmpeg no respondió al cierre normal. Forzando finalización de ${recording.eventId}`)
+        recording.process.kill('SIGTERM')
+      }
+    }, 20_000)
+  }
+
+  private resetInactivityTimer(deviceId: string, recording: ActiveRecording) {
+    clearTimeout(recording.inactivityTimer)
+    recording.inactivityTimer = setTimeout(() => {
+      this.logger.log(`Tiempo de inactividad cumplido para ${recording.eventId}`)
+      void this.stopRecording(deviceId)
+    }, recording.inactivitySeconds * 1000)
+  }
+
+  private async finalizeRecording(deviceId: string, recording: ActiveRecording, exitCode: number | null, signal: NodeJS.Signals | null = null) {
+    if (recording.finalized) {
+      return
+    }
+
+    recording.finalized = true
+    clearTimeout(recording.inactivityTimer)
+
+    if (this.active.get(deviceId) === recording) {
+      this.active.delete(deviceId)
+    }
 
     const endedAt = new Date()
-    const durationSeconds = Math.max(1, Math.round((endedAt.getTime() - rec.startedAt.getTime()) / 1000))
+    const durationSeconds = Math.max(0, Math.round((endedAt.getTime() - recording.startedAt.getTime()) / 1000))
+    const sizeBytes = readFileSizeSafe(recording.outputPath)
+    const successful = exitCode === 0 && recording.spawnError === null && sizeBytes > 0
 
-    let sizeBytes = 0
     try {
-      sizeBytes = statSync(rec.outputPath).size
-    } catch {
-      sizeBytes = 0
+      await this.eventRepo.update(recording.dbId, { endedAt, durationSeconds, sizeBytes, status: successful ? 'completed' : 'failed' })
+
+      if (successful) {
+        this.logger.log(
+          `Grabación completada: ${recording.eventId} (${durationSeconds}s, ${sizeBytes} bytes)`
+        )
+      } else {
+        this.logger.error(`Grabación fallida: ${recording.eventId}. Código: ${exitCode}, señal: ${signal}, ` + `error: ${recording.spawnError}, tamaño: ${sizeBytes} bytes`)
+      }
+    } catch (error) {
+      this.logger.error(
+        `No se pudo actualizar el evento ${recording.eventId} en PostgreSQL: ${error}`
+      )
     }
-
-    await this.eventRepo.update(rec.dbId, {
-      endedAt,
-      durationSeconds,
-      sizeBytes,
-      status: sizeBytes > 0 ? 'completed' : 'failed'
-    })
-
-    this.logger.log(`Grabación finalizada: ${rec.eventId} (${durationSeconds}s, ${sizeBytes} bytes)`)
   }
 }

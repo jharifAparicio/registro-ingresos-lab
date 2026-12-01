@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common'
-import { ConfigModule } from '@nestjs/config'
+import { ConfigModule, ConfigService } from '@nestjs/config'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { ScheduleModule } from '@nestjs/schedule'
 import { AppController } from './app.controller.js'
@@ -13,22 +13,25 @@ import { Config } from './database/entities/config.entity.js'
 import { RecordingService } from './recording/recording.service.js'
 import { RetentionService } from './retention/retention.service.js'
 import { MqttService } from './mqtt/mqtt.service.js'
+import { DevSeedService } from './database/dev-seed.service.js'
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      url: process.env.DATABASE_URL,
-      entities: [User, Device, Event, Config],
-      synchronize: true
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule], inject: [ConfigService], useFactory: (configService: ConfigService) => ({
+        type: 'postgres' as const,
+        url: configService.get<string>('DATABASE_URL'),
+        entities: [User, Device, Event, Config],
+        synchronize: true
+      })
     }),
     TypeOrmModule.forFeature([Device, Event, Config]),
     AuthModule,
     DashboardModule
   ],
   controllers: [AppController],
-  providers: [AppService, RecordingService, RetentionService, MqttService]
+  providers: [AppService, RecordingService, RetentionService, MqttService, DevSeedService]
 })
-export class AppModule {}
+export class AppModule { }
